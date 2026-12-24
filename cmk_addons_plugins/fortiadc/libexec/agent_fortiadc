@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""
+Collect a filtered FortiADC snapshot via the root VDOM REST API.
+
+Read system status, interface statistics and load balancing data.
+Keep only monitoring fields in the Checkmk section.
+"""
+import argparse
+import http.client
+import json
+import math
+from pathlib import Path
+import ssl
+import sys
+from urllib.parse import urlencode
+
+SIGNATURE_KEYS = {"ADDB", "AVDB", "AVEN", "DLDB", "ETDB", "EXDB", "FURL", "HCDB", "IPGE", "IRDB", "NIDB", "NIEN", "NIET"}
+TABLES = {
+    "system_interface": "mkey availability status type ip speed",
+    "system_certificate_local": "mkey status validto _nondeletable _noneditable",
+    "load_balance_virtual_server": (
+        "mkey status availability type address address6 addr-type port profile pool content-routing "
+        "content-routing-list waf-profile"
+    ),
+    "load_balance_content_routing": "mkey pool",
+    "load_balance_pool": "mkey health_check health_check_list",
+}
+MEMBER = "mkey real_server_id address address6 port status hc_status health_check_inherit m_health_check m_health_check_list"
+
+
+def select(row, fields):
+    """
+    Filter a REST object before adding it to the Checkmk section.
+
+    Input:
+        row: Decoded object.
+        fields: Space-separated list of allowed keys with the required key first.
+
+    Output:
+        Dictionary of selected scalar values.
+
+    """
+    keys = fields.split()
+    if not isinstance(row, dict) or not row.get(keys[0]):
+        raise ValueError("Missing identifier")
+    return {k: row[k].strip() if isinstance(row[k], str) else row[k] for k in keys
+            if k in row and type(row[k]) in (str, int, float, bool)}
+
+
+def collect(get):
+    """
+    Collect appliance and backend measurements without registration metadata.
+
+    Input:
+        get: Callable returning the decoded payload for a relative API path.
+
+    Output:
+        Filtered snapshot with failed optional paths. Identity failures propagate.
+
+    """
+    data = {"errors": [], "system": select(get("platform/info"), "hostName serialNumber firmwareVersion systemUpTime")}
+    for path, fields in TABLES.items():
+        try:
+            rows = get(path)
+            if not isinstance(rows, list):
+                raise ValueError("Expected a table")
+            filtered = [select(row, fields) for row in rows]
+            if path == "load_balance_pool":
+                for pool, row in zip(filtered, rows):
+                    pool["members"] = [select(member, MEMBER) for member in row.get("pool_member", [])]
+            data[path] = filtered
+        except API_ERRORS:
+            data["errors"].append(path)
+    for path in ("system_ha/brief_status", "platform/license_info", "fast_statis/get_devhw_history?req_range=0",
+                 "dashboard/get_security_vdom_history?count=1&req_range=0"):
+        try:
+            payload = get(path)
+            if path == "system_ha/brief_status":
+                data["ha"] = select(payload, "mode local_state cfg_sync_state")
+            elif path == "platform/license_info":
+                data["license"] = select(payload, "licenseStatus")["licenseStatus"]
+                data["signatures"] = {
+                    name: select(row, "version update_time")
+                    for name, row in payload.get("fortiguard", {}).items()
+                    if isinstance(row, dict) and row.get("version")
+                    and ("update_time" in row or name in SIGNATURE_KEYS)
+                }
+                data["subscriptions"] = {
+                    name: select(row, "expire")
+                    for name, row in payload.get("fortiguard", {}).items()
+                    if isinstance(row, dict) and row.get("expire") and row["expire"] != "Unknown"
+                }
+            elif path.startswith("fast_statis/"):
+                data["resources"] = {key: payload[-1][key] for key in ("cpu_usage", "mem_usage", "disk_usage")}
+            else:
+                data["security"] = {key: sum(payload[key][-1].values()) for key in ("waf", "ips", "av", "ddos")}
+        except API_ERRORS:
+            data["errors"].append(path)
+    for port in data.get("system_interface", []):
+        if port.get("availability") != "UP" or port.get("status") != "up":
+            continue
+        path = "fast_statis/get_if_history?" + urlencode({"interface": port["mkey"], "range": 0})
+        try:
+            history = get(path)
+            port["traffic"] = {key: history[key][-1] for key in (
+                "if_in", "if_out", "if_rx_pkts", "if_tx_pkts", "if_rx_errs", "if_tx_errs", "if_rx_drps", "if_tx_drps")}
+        except API_ERRORS:
+            data["errors"].append(path)
+    targets = [("ADC#TOTAL#VS", data)]
+    targets.extend((row["mkey"], row) for row in data.get("load_balance_virtual_server", [])
+                   if row.get("status") == "enable")
+    for name, target in targets:
+        for key, legends in (("sessions", ("Concurrent Connections", "Connections per Second")),
+                             ("throughput", ("Inbound Throughput", "Outbound Throughput"))):
+            path = f"fast_statis/{key}_all?" + urlencode({"mkey": name, "count": 1, "pointsIntervalType": 0})
+            try:
+                series = {entry["legend"]: entry["data"][-1]["val"] for entry in get(path)}
+                target[key] = {label: series[label] for label in legends}
+            except API_ERRORS:
+                data["errors"].append(path)
+    collect_backends(get, data)
+    return data
+
+
+def collect_backends(get, data):
+    """
+    Collect statistics for each enabled virtual server, route, pool and member combination.
+
+    Input:
+        get: Callable returning the decoded payload for a relative API path.
+        data: Filtered snapshot containing pools, virtual servers and routing rules.
+
+    Output:
+        None. Adds member statistics by virtual server and route, recording failed requests.
+
+    """
+    pools = {p["mkey"]: p for p in data.get("load_balance_pool", [])}
+    routes = {r["mkey"]: r.get("pool") for r in data.get("load_balance_content_routing", [])}
+    fields = ("current_sessions", "server_rtt", "app_response", "total_sessions", "requests", "in_bytes", "out_bytes")
+    for server in data.get("load_balance_virtual_server", []):
+        if server.get("status") != "enable":
+            continue
+        owner = server["mkey"]
+        paths = {"": server.get("pool")}
+        if server.get("content-routing") == "enable":
+            paths.update({name: routes.get(name) for name in server.get("content-routing-list", "").split()})
+        for route, pool in paths.items():
+            for member in pools.get(pool, {}).get("members", []):
+                if member.get("status") == "disable":
+                    continue
+                stats = member.setdefault("statistics", {}).setdefault(owner, {})
+                stats[route] = {}
+                path = "slb/one_rs_status?" + urlencode({
+                    "key": owner, "pool": pool, "cr": route, "memberid": member["mkey"]})
+                try:
+                    payload = get(path)
+                    stats[route] = {k: payload[k] for k in fields if type(payload.get(k)) in (int, float)
+                                    and math.isfinite(payload[k]) and payload[k] >= 0}
+                    if not stats[route]:
+                        raise ValueError("No backend measurements")
+                except API_ERRORS:
+                    data["errors"].append(path)
+
+
+API_ERRORS = (ValueError, TypeError, KeyError, IndexError, AttributeError, OSError, http.client.HTTPException)
+
+
+def main():
+    """
+    Read the token from Checkmk or standard input and poll the appliance.
+
+    Input:
+        None.
+
+    Output:
+        None. Writes a JSON section or exits with a sanitized error.
+
+    """
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--address", required=True)
+    auth = parser.add_mutually_exclusive_group(required=True)
+    auth.add_argument("--token-id")
+    auth.add_argument("--token-stdin", action="store_true")
+    parser.add_argument("--no-cert-check", action="store_true")
+    args = parser.parse_args()
+    if args.token_id:
+        from cmk.utils.password_store import lookup
+        ident, path = args.token_id.split(":", 1)
+        token = lookup(Path(path), ident)
+    else:
+        token = sys.stdin.readline().strip()
+    if not token:
+        sys.exit("Missing API token")
+    context = ssl.create_default_context()
+    if args.no_cert_check:
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+    conn = http.client.HTTPSConnection(args.address, timeout=10, context=context)
+
+    def get(path):
+        """
+        Retrieve one REST payload without following redirects.
+
+        Input:
+            path: Relative path under the API root.
+
+        Output:
+            Decoded payload from a successful HTTP response.
+
+        """
+        try:
+            separator = "&" if "?" in path else "?"
+            conn.request("GET", "/api/" + path + separator + "vdom=root",
+                         headers={"APITOKEN": token, "Accept": "application/json"})
+            response = conn.getresponse()
+            if response.status != 200:
+                raise OSError("Request failed")
+            return json.loads(response.read())["payload"]
+        except API_ERRORS:
+            conn.close()
+            raise
+
+    try:
+        snapshot = collect(get)
+    except API_ERRORS as error:
+        sys.exit(f"FortiADC platform info unavailable ({type(error).__name__})")
+    finally:
+        conn.close()
+    print("<<<fortiadc:sep(0)>>>")
+    print(json.dumps(snapshot))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,16 @@
+{
+  "name": "check_fortiadc",
+  "title": "FortiADC",
+  "files": {
+    "cmk_addons_plugins": [
+      "fortiadc/LICENSE",
+      "fortiadc/agent_based/fortiadc.py",
+      "fortiadc/graphing/fortiadc.py",
+      "fortiadc/libexec/agent_fortiadc",
+      "fortiadc/rulesets/check_parameters.py",
+      "fortiadc/rulesets/special_agent.py",
+      "fortiadc/server_side_calls/fortiadc.py"
+    ]
+  },
+  "executable": "fortiadc/libexec/agent_fortiadc"
+}
