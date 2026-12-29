@@ -152,24 +152,76 @@ class MonitoringTests(unittest.TestCase):
         self.assertEqual(check(mixed, ("fixed", (15, 20)), today).state, 0)
         self.assertEqual(check(mixed, ("no_levels", None), today).state, 0)
 
-    def test_discovery(self):
+    def test_ha_summary_serials(self):
         """
-        Check system identity, uptime, host labels, filtering and resource metrics.
+        Check FortiADC HA serial numbers from the brief status response.
 
         Input:
             None.
 
         Output:
-            None. Verifies service names, API health and threshold calls.
+            None. Checks distinct peer serials in the summary and details and handles missing peers.
+
+        """
+        ha = self.responses["system_ha/brief_status"]
+        ha.update(mode="active-passive", members=[{"serial_number": "demo"}, {"serial_number": "PEER"},
+                                                  {"serial_number": "PEER", "password": "secret"}])
+        result, = self.results("System Summary")
+        self.assertEqual(result.details.count("demo"), 1)
+        self.assertEqual(result.details.count("PEER"), 1)
+        self.assertIn("HA SN: PEER", result.summary)
+        del ha["members"]
+        self.assertIn("HA peer serial numbers: unavailable", self.results("System Summary")[0].details)
+
+    def test_summary_sync_state(self):
+        """
+        Evaluate HA synchronization inside the FortiADC system overview.
+
+        Input:
+            None.
+
+        Output:
+            None. Checks sync severity, local role and unavailable HA data.
+
+        """
+        ha = self.responses["system_ha/brief_status"]
+        ha.update(mode="active-passive", local_state="Primary")
+        for value, expected in (("in-sync", 0), ("out-of-sync", 2), ("failed", 2), ("unknown", 3)):
+            ha["cfg_sync_state"] = value
+            result, = self.results("System Summary")
+            self.assertEqual(result.state, expected)
+            self.assertIn("Configuration sync: " + value, result.summary)
+            self.assertIn("Local state: Primary", result.details)
+        del self.responses["system_ha/brief_status"]
+        result, = self.results("System Summary")
+        self.assertEqual(result.state, 3)
+        self.assertIn("Serial Number: demo", result.details)
+
+    def test_discovery(self):
+        """
+        Check labeled system identity, uptime, host labels, filtering and resource metrics.
+
+        Input:
+            None.
+
+        Output:
+            None. Checks the summary serial number, label exclusions, API health and threshold calls.
 
         """
         section = self.snapshot()
         names = {s.item for s in plugin.discovery_function(section)}
         self.assertEqual(self.results("API")[0].state, 0)
         self.assertEqual(dict(labels(section))["fortinet/model"], "FAD-VM")
-        self.assertEqual(self.results("System Platform Type")[0].summary, "FortiADC-VM")
+        self.assertIn("FortiADC System Summary", names)
+        for field in ("Hostname", "Serial Number", "Platform Type", "HA Mode"):
+            self.assertNotIn("FortiADC System " + field, names)
+        self.assertNotIn("fortinet/hostname", dict(labels(section)))
+        self.assertNotIn("fortinet/serial_number", dict(labels(section)))
+        overview, = self.results("System Summary")
+        self.assertEqual((overview.state, overview.summary), (0, "Hostname: lab, Platform Model: FortiADC-VM, SN: demo, HA: Standalone"))
+        self.assertIn("Serial Number: demo", overview.details)
         self.assertEqual(self.results("System Version")[0].summary, "7.6.8")
-        self.assertEqual(self.results("HA")[0].state, 0)
+        self.assertNotIn("FortiADC HA", names)
         self.assertIn("FortiADC Interface port1", names)
         self.assertNotIn("FortiADC Interface port2", names)
         self.assertNotIn("FortiADC Virtual Server disabled", names)
@@ -311,7 +363,7 @@ class MonitoringTests(unittest.TestCase):
             None.
 
         Output:
-            None. Verifies certificate filtering, registration exclusion, labels and valid Checkmk results for all interface rates.
+            None. Verifies certificate filtering, registration exclusion, standalone sync details, labels and interface rates.
 
         """
         certs = self.responses["system_certificate_local"]
@@ -330,8 +382,8 @@ class MonitoringTests(unittest.TestCase):
         self.assertIn("Regular database: 1.00000", result.details)
         self.assertIn("Last update: 2026-12-21", result.details)
         self.assertNotIn("FortiADC Registration", names)
-        self.assertEqual(self.results("HA")[0].summary, "Configuration sync: Standalone")
-        self.assertEqual(self.results("System HA Mode")[0].summary, "Standalone")
+        self.assertIn("Configuration sync: Standalone", self.results("System Summary")[0].details)
+        self.assertIn("HA: Standalone", self.results("System Summary")[0].summary)
         self.assertEqual(self.results("License VM")[0].summary, "License: Trial")
         self.responses["fast_statis/get_if_history?interface=port1&range=0"]["if_in"] = [800]
         with patch.object(api.render, "networkbandwidth", return_value="800 Bit/s") as render_rate:

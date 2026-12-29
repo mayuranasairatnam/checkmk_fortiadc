@@ -1,6 +1,6 @@
 # Installation and configuration
 
-[README](../README.md) · [Authentication](authentication.md) · [Monitoring](monitoring.md) · [Development](development.md)
+[← README](../README.md) · [Authentication](authentication.md) · [Monitoring](monitoring.md) · [Development](development.md)
 
 ## Requirements
 
@@ -12,7 +12,7 @@ and store its token in Checkmk.
 
 Download the MKP from [GitHub Releases](https://github.com/mayuranasairatnam/checkmk_fortiadc/releases)
 or [build it locally](development.md#source-layout-tests-and-reproducible-package-build).
-For version 1.0.0, upload and enable `check_fortiadc-1.0.0.mkp` under
+For version 1.0.1, upload and enable `check_fortiadc-1.0.1.mkp` under
 **Setup → Maintenance → Extension packages**.
 
 ## Configure the host and rule
@@ -33,6 +33,10 @@ The management certificate must cover the address Checkmk uses for the host.
 Run service discovery, review the [service list](monitoring.md#monitoring-scope-and-services)
 and accept the services you want to monitor. Activate changes and check
 **FortiADC API** for failed requests.
+
+## Existing rules and services
+
+After an upgrade, compare the discovered virtual servers and pools with the existing services. Review rules that match service names before removing vanished services.
 
 ## TLS certificate verification
 

@@ -13,11 +13,7 @@ from cmk.agent_based.v2 import AgentSection, CheckPlugin, HostLabel, Metric, Res
 
 SIGNATURE_AGE = ("fixed", (7.0, 14.0))
 SYSTEM_FIELDS = {
-    "FortiADC System Hostname": "hostName",
     "FortiADC System Version": "version",
-    "FortiADC System Serial Number": "serialNumber",
-    "FortiADC System Platform Type": "platform",
-    "FortiADC System HA Mode": "haStatus",
 }
 RESOURCES = (
     ("CPU usage", "cpu_usage", "fortiadc_cpu_percent"),
@@ -50,7 +46,7 @@ def parse_fortiadc(string_table):
         string_table: Single JSON line from the special agent.
 
     Output:
-        Mapping of items to their category and monitoring fields.
+        Mapping of services to monitoring fields with HA status included in System Summary.
 
     """
     data = json.loads(string_table[0][0])
@@ -61,13 +57,12 @@ def parse_fortiadc(string_table):
         system["version"] = version[1]
         system["platform"] = firmware[:version.start()].strip()
     items = {"FortiADC API": ("API", data["errors"]), "FortiADC Uptime": ("Uptime", system)}
+    items["FortiADC System Summary"] = ("Overview", system)
     for item in SYSTEM_FIELDS:
         items[item] = ("System", system)
     if "ha" in data:
         system["haStatus"] = data["ha"]["mode"].replace("-", " ").title()
-        items["FortiADC HA"] = ("HA", data["ha"])
-    else:
-        del items["FortiADC System HA Mode"]
+        system["ha"] = data["ha"]
     for key, label in (("resources", "Resources"), ("license", "License VM"), ("sessions", "Sessions"),
                        ("security", "Security"), ("throughput", "Throughput")):
         if key in data:
@@ -121,18 +116,18 @@ def parse_fortiadc(string_table):
 
 def host_labels_fortiadc(section):
     """
-    Derive Fortinet host labels from the FortiADC System Hostname record.
+    Derive Fortinet host labels from the FortiADC System Summary record.
 
     Input:
         section: Indexed FortiADC snapshot.
 
     Output:
-        Yields vendor and product plus recognized platform, deployment, version and HA labels.
+        Yields vendor, product and available model, deployment, version and HA labels.
 
     """
     yield HostLabel("cmk/vendor", "fortinet")
     yield HostLabel("fortinet/product", "fortiadc")
-    system = section["FortiADC System Hostname"][1]
+    system = section["FortiADC System Summary"][1]
     platform = system.get("platform", "").upper()
     model = re.fullmatch(r"(?:FORTIADC|FAD)[ -]?(VM(?:\d+)?|\d+[A-Z0-9-]*)", platform)
     if model:
@@ -330,8 +325,8 @@ def check_fortiadc(item, params, section):
         section: Indexed FortiADC snapshot.
 
     Output:
-        Yields monitoring results and performance metrics. Virtual servers report
-        administrative status without evaluating aggregate availability.
+        Yields a labeled System Summary with HA sync severity and local and HA serial numbers or other service results and metrics.
+        Virtual servers report administrative status without evaluating aggregate availability.
 
     """
     if item not in section:
@@ -341,6 +336,36 @@ def check_fortiadc(item, params, section):
     if kind == "API":
         yield Result(state=State.WARN if row else State.OK,
                      summary="Failed queries: " + ", ".join(row) if row else "All queries succeeded")
+    elif kind == "Overview":
+        values = []
+        for field in ("hostName", "platform", "serialNumber", "haStatus"):
+            value = row.get(field)
+            values.append(value.strip() if isinstance(value, str) and value.strip() else "unavailable")
+        hostname, platform, serial, mode = values
+        if all(value == "unavailable" for value in values):
+            yield Result(state=State.UNKNOWN, summary="System information unavailable")
+            return
+        details = f"Hostname: {hostname}\nPlatform Model: {platform}\nSerial Number: {serial}\nHA Mode: {mode}"
+        normalized = mode.lower().replace("-", "").replace(" ", "")
+        summary = f"Hostname: {hostname}, Platform Model: {platform}, SN: {serial}, HA: {mode}"
+        if normalized == "standalone":
+            state = State.OK
+            details += "\nConfiguration sync: Standalone"
+        elif "ha" not in row:
+            state = State.UNKNOWN
+            details += "\nConfiguration sync: unavailable"
+        else:
+            ha = row["ha"]
+            sync = ha.get("cfg_sync_state") or "unavailable"
+            state = status("Configuration sync", sync, {"synchronized", "in sync", "in-sync", "synced"},
+                           {"out of sync", "out-of-sync", "not synchronized", "failed"}).state
+            summary += f", Configuration sync: {sync}"
+            details += f"\nConfiguration sync: {sync}\nLocal state: {ha.get('local_state', 'unknown')}"
+            peers = ", ".join(row.get("ha_peer_serials", [])) or "unavailable"
+            if row.get("ha_peer_serials"):
+                summary += f", HA SN: {peers}"
+            details += f"\nHA peer serial numbers: {peers}"
+        yield Result(state=state, summary=summary, details=details)
     elif kind == "System":
         value = str(row.get(SYSTEM_FIELDS[item]) or "").strip()
         if not value:
@@ -365,14 +390,6 @@ def check_fortiadc(item, params, section):
                 continue
             yield from check_levels(value, levels_upper=params["levels"], metric_name=metric,
                                     label=label, render_func=render_resource_percent, boundaries=(0, 100))
-    elif kind == "HA":
-        if row["mode"] == "standalone":
-            yield Result(state=State.OK, summary="Configuration sync: Standalone")
-        else:
-            yield status("Configuration sync", row.get("cfg_sync_state"),
-                         {"synchronized", "in sync", "in-sync", "synced"},
-                         {"out of sync", "out-of-sync", "not synchronized", "failed"})
-            yield Result(state=State.OK, summary=f"Local state: {row.get('local_state', 'unknown')}")
     elif kind == "License VM":
         text = row.lower()
         if "expired" in text or "invalid" in text:

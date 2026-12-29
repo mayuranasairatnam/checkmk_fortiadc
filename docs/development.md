@@ -1,5 +1,7 @@
 # Development, tests and releases
 
+[← README](../README.md) · [Installation](installation.md) · [Authentication](authentication.md) · [Monitoring](monitoring.md)
+
 ## Source layout, tests and reproducible package build
 
 The sources are in `cmk_addons_plugins/fortiadc/`. The `cmk_addons/plugins`
@@ -16,7 +18,7 @@ python3 -B -m unittest discover -s tests -v
 python3 -B build_mkp.py
 ```
 
-The builder produces `check_fortiadc-1.0.0.mkp`. Use `--version MAJOR.MINOR.PATCH`
+The builder produces `check_fortiadc-1.0.1.mkp`. Use `--version MAJOR.MINOR.PATCH`
 to build another version. The builder includes the FortiADC plug-in files and license and
 preserves executable permissions on the special agent.
 
@@ -30,9 +32,9 @@ means the files are identical.
 
 ```sh
 first=$(mktemp) &&
-  cp check_fortiadc-1.0.0.mkp "$first" &&
+  cp check_fortiadc-1.0.1.mkp "$first" &&
   python3 -B build_mkp.py &&
-  cmp "$first" check_fortiadc-1.0.0.mkp &&
+  cmp "$first" check_fortiadc-1.0.1.mkp &&
   rm "$first"
 ```
 

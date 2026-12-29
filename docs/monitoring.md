@@ -1,12 +1,14 @@
 # Services, metrics and thresholds
 
-[README](../README.md) · [Installation](installation.md) · [Authentication](authentication.md)
+[← README](../README.md) · [Installation](installation.md) · [Authentication](authentication.md) · [Development](development.md)
 
 ## Deployment and feature support
 
 One host represents one FortiADC management address. The agent reads the
 root VDOM over HTTPS. The standalone FortiADC-VM 7.6.8 test covered direct
 API collection and backend statistics for four pools.
+
+## Host labels
 
 Discovery sets `cmk/vendor=fortinet` and `fortinet/product=fortiadc`. Recognized
 firmware and HA fields also provide `fortinet/model`, `fortinet/deployment`,
@@ -21,8 +23,8 @@ Zero is a valid value.
 | Service | API source | What the check reports |
 | --- | --- | --- |
 | API | All requests | WARN for failed optional requests |
-| System Hostname, System Version, System Platform Type, System Serial Number, Uptime | platform/info | Identity, full build in version details and uptime in seconds |
-| System HA Mode, HA | system_ha/brief_status | Mode and configuration synchronization. Standalone is OK |
+| System Summary | platform/info and system_ha/brief_status | Hostname, platform model, HA mode and configuration sync with serials in the summary and details |
+| System Version, Uptime | platform/info | Full build in version details and uptime in seconds |
 | Resources | fast_statis/get_devhw_history | CPU, memory and disk usage in percent |
 | Sessions, Throughput | fast_statis/sessions_all, fast_statis/throughput_all | Concurrent connections, connections per second, inbound and outbound throughput for the appliance |
 | Security | dashboard/get_security_vdom_history | Sums of event categories for WAF, IPS, antivirus and DDoS in the latest sample |
@@ -101,6 +103,14 @@ Uptime uses seconds and remaining lifetime uses days.
 | FortiADC Security | WAF, IPS, antivirus and DDoS events |
 | FortiADC Certificate, FortiADC License VM, FortiADC License FortiGuard | Remaining lifetime when available |
 | FortiADC Uptime | Checkmk's built-in uptime graph |
+
+## Perf-O-Meters
+
+Service views include Perf-O-Meters for CPU, memory, disk, certificate and license lifetime, sessions, throughput, security events, interface traffic and backend timing.
+Checkmk selects a matching display from the metrics reported by each service.
+The focus range controls the scale and does not change alert thresholds.
+Traffic displays show incoming traffic on the left and outgoing traffic on the right.
+The stacked resource display places CPU above memory. Individual resource metrics also have single bars.
 
 ## Troubleshooting
 

@@ -6,22 +6,18 @@
 
 ---
 
-Author: **Mayuran Asairatnam** · Package: **check_fortiadc** · Version: **1.0.0**
+Author: **Mayuran Asairatnam** · Package: **check_fortiadc** · Version: **1.0.1**
 
-Monitor FortiADC through the Checkmk special agent and the FortiADC REST API.
-The agent runs on the Checkmk server and reads the root VDOM over HTTPS.
+Monitor FortiADC with a native Checkmk special agent.
+The agent runs on the Checkmk server and queries the FortiADC REST API over HTTPS.
 
 ## Monitoring scope
 
 | Service | Measurements and alert levels |
 | --- | --- |
 | FortiADC API | WARN if an optional API request fails |
-| FortiADC System Hostname | Appliance hostname |
+| FortiADC System Summary | Hostname, platform model, HA mode and configuration sync with serials in the summary and details |
 | FortiADC System Version | Firmware version and build |
-| FortiADC System Serial Number | Appliance serial number |
-| FortiADC System Platform Type | Hardware or virtual platform |
-| FortiADC System HA Mode | High availability mode |
-| FortiADC HA | Configuration synchronization status |
 | FortiADC Uptime | Time since the last restart |
 | FortiADC Resources | CPU, memory and disk utilization. Default WARN at 80%, CRIT at 90% |
 | FortiADC Interface &lt;name&gt; | Link status, speed, bandwidth, packet rates and error rates |
@@ -59,7 +55,8 @@ See the [installation guide](docs/installation.md) for upgrade instructions.
 
 - **Checkmk:** 2.4 and 2.5
 - **Requirements:** Python 3 and HTTPS access to the FortiADC management address.
-- **Compatibility:** The special agent uses the Python standard library and queries the root VDOM.
+- **Compatibility:** The special agent uses the Python standard library.
+- **VDOM support:** Currently limited to the `root` VDOM. Multi-VDOM support is pending.
 - **Validation:** Offline tests cover API collection, discovery, service states, metrics and packaging.
 
 ## Tested environments

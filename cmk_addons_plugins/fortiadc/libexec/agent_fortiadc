@@ -47,6 +47,35 @@ def select(row, fields):
             if k in row and type(row[k]) in (str, int, float, bool)}
 
 
+def ha_peer_serials(status, local_serial):
+    """
+    Extract only serial numbers from HA status fields and nested member records.
+
+    Input:
+        status: Decoded HA status object.
+        local_serial: Local appliance serial number to exclude.
+
+    Output:
+        Sorted list of distinct nonempty peer serial numbers.
+
+    """
+    serials = set()
+    pending = [status]
+    while pending:
+        record = pending.pop()
+        if isinstance(record, list):
+            pending.extend(record)
+        elif isinstance(record, dict):
+            for key, value in record.items():
+                if isinstance(value, (dict, list)):
+                    pending.append(value)
+                elif isinstance(value, str) and key.lower().replace("_", "").replace("-", "") in (
+                    "serialnumber", "serial", "sn", "peerserialnumber", "peerserial", "peersn"
+                ):
+                    serials.add(value.strip())
+    return sorted(serials - {"", str(local_serial).strip()})
+
+
 def collect(get):
     """
     Collect appliance and backend measurements without registration metadata.
@@ -55,7 +84,7 @@ def collect(get):
         get: Callable returning the decoded payload for a relative API path.
 
     Output:
-        Filtered snapshot with failed optional paths. Identity failures propagate.
+        Filtered snapshot with HA peer serials and failed optional paths. Identity failures propagate.
 
     """
     data = {"errors": [], "system": select(get("platform/info"), "hostName serialNumber firmwareVersion systemUpTime")}
@@ -76,6 +105,7 @@ def collect(get):
         try:
             payload = get(path)
             if path == "system_ha/brief_status":
+                data["system"]["ha_peer_serials"] = ha_peer_serials(payload, data["system"].get("serialNumber"))
                 data["ha"] = select(payload, "mode local_state cfg_sync_state")
             elif path == "platform/license_info":
                 data["license"] = select(payload, "licenseStatus")["licenseStatus"]

@@ -1,6 +1,6 @@
 # Authentication and API access
 
-[README](../README.md) · [Installation](installation.md) · [Monitoring](monitoring.md)
+[← README](../README.md) · [Installation](installation.md) · [Monitoring](monitoring.md) · [Development](development.md)
 
 ## Required account and permissions
 
@@ -27,7 +27,7 @@ The agent sends GET requests under `/api/` with `vdom=root`. The
 For [backend statistics](monitoring.md#backend-statistics), allow access to
 `slb/one_rs_status` as well as `load_balance_pool`.
 
-## Error handling and token protection
+## Error handling and credential protection
 
 If `platform/info` fails, collection stops. **FortiADC API** lists failed
 optional queries. The agent continues to report data from successful requests.

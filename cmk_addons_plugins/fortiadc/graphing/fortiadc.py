@@ -6,7 +6,7 @@ Define graphs for resource usage, interface traffic and remaining lifetime.
 from cmk.graphing.v1 import Title
 from cmk.graphing.v1.graphs import Graph, MinimalRange
 from cmk.graphing.v1.metrics import Color, DecimalNotation, Metric, StrictPrecision, Unit
-from cmk.graphing.v1.perfometers import Closed, FocusRange, Perfometer
+from cmk.graphing.v1.perfometers import Bidirectional, Closed, FocusRange, Open, Perfometer, Stacked
 
 COUNT = Unit(DecimalNotation(""), StrictPrecision(0))
 # The monitor schema does not specify time or throughput units.
@@ -45,6 +45,13 @@ graph_fortiadc_memory = Graph(
 graph_fortiadc_disk = Graph(
     name="fortiadc_disk", title=Title("FortiADC Disk usage"),
     simple_lines=["fortiadc_disk_percent"], minimal_range=RESOURCE_RANGE)
+perfometer_fortiadc_resources = Stacked(
+    name="fortiadc_resources",
+    upper=Perfometer(name="fortiadc_resources_cpu", focus_range=FocusRange(Closed(0), Closed(100)),
+                     segments=["fortiadc_cpu_percent"]),
+    lower=Perfometer(name="fortiadc_resources_memory", focus_range=FocusRange(Closed(0), Closed(100)),
+                     segments=["fortiadc_memory_percent"]),
+)
 perfometer_fortiadc_cpu = Perfometer(
     name="fortiadc_cpu", focus_range=FocusRange(Closed(0), Closed(100)), segments=["fortiadc_cpu_percent"])
 graph_fortiadc_days = Graph(
@@ -128,3 +135,64 @@ graph_fortiadc_backend_bytes = Graph(
 graph_fortiadc_backend_totals = Graph(
     name="fortiadc_backend_totals", title=Title("Backend sessions and requests"),
     simple_lines=["fortiadc_total_sessions", "fortiadc_requests"])
+
+perfometer_fortiadc_memory_percent = Perfometer(
+    name="fortiadc_memory_percent", focus_range=FocusRange(Closed(0), Closed(100)), segments=["fortiadc_memory_percent"],
+)
+perfometer_fortiadc_disk_percent = Perfometer(
+    name="fortiadc_disk_percent", focus_range=FocusRange(Closed(0), Closed(100)), segments=["fortiadc_disk_percent"],
+)
+perfometer_fortiadc_days = Perfometer(
+    name="fortiadc_days", focus_range=FocusRange(Open(0), Open(365)), segments=["fortiadc_days"],
+)
+perfometer_fortiadc_sessioncount = Perfometer(
+    name="fortiadc_sessioncount", focus_range=FocusRange(Closed(0), Open(100)), segments=["fortiadc_sessioncount"],
+)
+perfometer_fortiadc_conncntpersec = Perfometer(
+    name="fortiadc_conncntpersec", focus_range=FocusRange(Closed(0), Open(100)), segments=["fortiadc_conncntpersec"],
+)
+perfometer_fortiadc_throughput_in_pair = Bidirectional(
+    name="fortiadc_throughput_in_pair",
+    left=Perfometer(name="fortiadc_throughput_in_pair_left", focus_range=FocusRange(Closed(0), Open(1000000)),
+                    segments=["fortiadc_throughput_in"]),
+    right=Perfometer(name="fortiadc_throughput_in_pair_right", focus_range=FocusRange(Closed(0), Open(1000000)),
+                     segments=["fortiadc_throughput_out"]),
+)
+perfometer_fortiadc_if_in_pair = Bidirectional(
+    name="fortiadc_if_in_pair",
+    left=Perfometer(name="fortiadc_if_in_pair_left", focus_range=FocusRange(Closed(0), Open(1000000)),
+                    segments=["fortiadc_if_in"]),
+    right=Perfometer(name="fortiadc_if_in_pair_right", focus_range=FocusRange(Closed(0), Open(1000000)),
+                     segments=["fortiadc_if_out"]),
+)
+perfometer_fortiadc_waf = Perfometer(
+    name="fortiadc_waf", focus_range=FocusRange(Closed(0), Open(100)), segments=["fortiadc_waf"],
+)
+perfometer_fortiadc_ips = Perfometer(
+    name="fortiadc_ips", focus_range=FocusRange(Closed(0), Open(100)), segments=["fortiadc_ips"],
+)
+perfometer_fortiadc_av = Perfometer(
+    name="fortiadc_av", focus_range=FocusRange(Closed(0), Open(100)), segments=["fortiadc_av"],
+)
+perfometer_fortiadc_ddos = Perfometer(
+    name="fortiadc_ddos", focus_range=FocusRange(Closed(0), Open(100)), segments=["fortiadc_ddos"],
+)
+perfometer_fortiadc_server_rtt = Perfometer(
+    name="fortiadc_server_rtt", focus_range=FocusRange(Closed(0), Open(100)), segments=["fortiadc_server_rtt"],
+)
+perfometer_fortiadc_app_response_time = Perfometer(
+    name="fortiadc_app_response_time", focus_range=FocusRange(Closed(0), Open(100)), segments=["fortiadc_app_response_time"],
+)
+perfometer_fortiadc_total_sessions = Perfometer(
+    name="fortiadc_total_sessions", focus_range=FocusRange(Closed(0), Open(100)), segments=["fortiadc_total_sessions"],
+)
+perfometer_fortiadc_requests = Perfometer(
+    name="fortiadc_requests", focus_range=FocusRange(Closed(0), Open(100)), segments=["fortiadc_requests"],
+)
+perfometer_fortiadc_in_bytes_pair = Bidirectional(
+    name="fortiadc_in_bytes_pair",
+    left=Perfometer(name="fortiadc_in_bytes_pair_left", focus_range=FocusRange(Closed(0), Open(1000000)),
+                    segments=["fortiadc_in_bytes"]),
+    right=Perfometer(name="fortiadc_in_bytes_pair_right", focus_range=FocusRange(Closed(0), Open(1000000)),
+                     segments=["fortiadc_out_bytes"]),
+)

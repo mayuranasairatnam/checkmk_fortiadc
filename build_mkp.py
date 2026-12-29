@@ -13,7 +13,7 @@ import tarfile
 
 ROOT = Path(__file__).resolve().parent
 NAME = 'check_fortiadc'
-VERSION = '1.0.0'
+VERSION = '1.0.1'
 TITLE = 'FortiADC'
 DESCRIPTION = 'FortiADC system, load balancing, security and certificate monitoring over HTTPS.'
 DOWNLOAD_URL = ''
